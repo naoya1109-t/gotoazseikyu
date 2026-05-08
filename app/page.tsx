@@ -128,7 +128,11 @@ export default function Home() {
         <ul className="space-y-2 text-sm text-gray-600">
           <li className="flex items-start gap-2">
             <span className="text-blue-500 font-bold mt-0.5">1</span>
-            <span>CSV <span className="font-semibold">M列</span>（発注伝票№）= Excel <span className="font-semibold">J列</span>（客先注文番号）※J列に複数の発注伝票№が含まれる場合も対応</span>
+            <div>
+              <span>CSV <span className="font-semibold">M列</span>（発注伝票№）≠ 0 の場合：Excel <span className="font-semibold">J列</span>（客先注文番号）と比較　※J列に複数値含む場合も対応</span>
+              <br />
+              <span className="text-gray-500">CSV <span className="font-semibold">M列</span>（発注伝票№）= 0 の場合：CSV <span className="font-semibold">I列</span>（納品伝票№・ハイフン除去）と Excel <span className="font-semibold">B列</span>（伝票番号）を比較</span>
+            </div>
           </li>
           <li className="flex items-start gap-2">
             <span className="text-blue-500 font-bold mt-0.5">2</span>

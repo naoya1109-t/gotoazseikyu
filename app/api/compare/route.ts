@@ -44,6 +44,11 @@ function taxRateToKazeiKubun(value: unknown): string {
   return raw;
 }
 
+// CSV I列用: ハイフンを全て除去
+function removeHyphens(value: unknown): string {
+  return normalizeVal(value).replace(/-/g, "");
+}
+
 // Excel J列から個別の発注伝票№リストを抽出（複数値対応）
 // カンマ・セミコロン・スラッシュ・スペース・改行を区切り文字として分割
 function splitOrderNos(value: unknown): string[] {
@@ -113,26 +118,36 @@ export async function POST(request: NextRequest) {
     }) as unknown[][];
 
     // --- 突合処理 ---
-    // CSV列インデックス(0始まり): M=12, W=22, Y=24, AC=28, AE=30
-    // Excel列インデックス(0始まり): D=3, G=6, H=7, I=8, J=9
+    // CSV列インデックス(0始まり): I=8, M=12, W=22, Y=24, AC=28, AE=30
+    // Excel列インデックス(0始まり): B=1, D=3, G=6, H=7, I=8, J=9
+    //
+    // キープレフィックス:
+    //   "J:" → CSV M列(発注伝票№) vs Excel J列(客先注文番号)  ※M列≠0の通常ケース
+    //   "B:" → CSV I列(納品伝票№ ハイフン除去) vs Excel B列(伝票番号)  ※M列=0のフォールバック
 
     type ExcelKey = string;
     const excelKeyToRows = new Map<ExcelKey, number[]>();
 
     for (let ei = 0; ei < excelRows.length; ei++) {
       const row = excelRows[ei];
-      // J列は複数の発注伝票№が含まれる場合があるため個別に分割してキーを作成
-      const jValues = splitOrderNos(row[9]); // J列: 客先注文番号
-      const d = normalizeVal(row[3]);         // D列: 商品CD
-      const g = normalizeVal(row[6]);         // G列: 受注数量
-      const h = normalizeVal(row[7]);         // H列: 販売単価
-      const i = normalizeVal(row[8]);         // I列: 課税区分
+      const d = normalizeVal(row[3]); // D列: 商品CD
+      const g = normalizeVal(row[6]); // G列: 受注数量
+      const h = normalizeVal(row[7]); // H列: 販売単価
+      const i = normalizeVal(row[8]); // I列: 課税区分
 
+      // J列キー（M列≠0の通常ケース）: J列は複数値を含む場合があるため個別に分割
+      const jValues = splitOrderNos(row[9]); // J列: 客先注文番号
       for (const jVal of jValues) {
-        const key: ExcelKey = `${jVal}|${d}|${g}|${h}|${i}`;
+        const key: ExcelKey = `J:${jVal}|${d}|${g}|${h}|${i}`;
         if (!excelKeyToRows.has(key)) excelKeyToRows.set(key, []);
         excelKeyToRows.get(key)!.push(ei);
       }
+
+      // B列キー（M列=0のフォールバックケース）
+      const b = normalizeVal(row[1]); // B列: 伝票番号
+      const keyB: ExcelKey = `B:${b}|${d}|${g}|${h}|${i}`;
+      if (!excelKeyToRows.has(keyB)) excelKeyToRows.set(keyB, []);
+      excelKeyToRows.get(keyB)!.push(ei);
     }
 
     const matchedCsvRows = new Set<number>();
@@ -149,7 +164,15 @@ export async function POST(request: NextRequest) {
 
       if (!csvM && !csvAC && !csvW && !csvY) continue;
 
-      const key: ExcelKey = `${csvM}|${csvAC}|${csvW}|${csvY}|${csvAE}`;
+      let key: ExcelKey;
+      if (csvM === "0") {
+        // M列=0: I列のハイフンを除いた値でB列と比較
+        const csvI = removeHyphens(row[8]); // I列: 納品伝票№（ハイフン除去）
+        key = `B:${csvI}|${csvAC}|${csvW}|${csvY}|${csvAE}`;
+      } else {
+        key = `J:${csvM}|${csvAC}|${csvW}|${csvY}|${csvAE}`;
+      }
+
       const matched = excelKeyToRows.get(key);
       if (matched && matched.length > 0) {
         matchedCsvRows.add(ci);
