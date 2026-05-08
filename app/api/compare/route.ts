@@ -44,9 +44,11 @@ function taxRateToKazeiKubun(value: unknown): string {
   return raw;
 }
 
-// CSV I列用: ハイフンを全て除去
+// ハイフンを全て除去し、純粋な数字列は先頭ゼロも除去して文字列/数値の表記を統一
 function removeHyphens(value: unknown): string {
-  return normalizeVal(value).replace(/-/g, "");
+  const str = normalizeVal(value).replace(/-/g, "");
+  if (/^\d+$/.test(str)) return String(parseInt(str, 10));
+  return str;
 }
 
 // Excel J列から個別の発注伝票№リストを抽出（複数値対応）
@@ -190,6 +192,57 @@ export async function POST(request: NextRequest) {
 
     const excelSheet = outputWorkbook.addWorksheet("Excel");
     fillSheet(excelSheet, excelRows, matchedExcelRows);
+
+    // --- デバッグシート: M=0行の比較値を可視化 ---
+    const debugSheet = outputWorkbook.addWorksheet("デバッグ(M=0比較)");
+    debugSheet.addRow([
+      "種別", "行番号(1始まり)",
+      "I列/B列 元の値(型)", "I列/B列 処理後",
+      "AC列/D列", "W列/G列", "Y列/H列", "AE→税/I列",
+      "生成キー", "マッチ",
+    ]);
+    debugSheet.getRow(1).font = { bold: true };
+
+    // CSV側: M列=0の行
+    for (let ci = 1; ci < csvRows.length; ci++) {
+      const row = csvRows[ci];
+      const csvM = normalizeVal(row[12]);
+      if (csvM !== "0") continue;
+      const iRaw = row[8];
+      const iProcessed = removeHyphens(iRaw);
+      const csvAC = normalizeVal(row[28]);
+      const csvW  = normalizeVal(row[22]);
+      const csvY  = normalizeVal(row[24]);
+      const csvAE = taxRateToKazeiKubun(row[30]);
+      const key = `B:${iProcessed}|${csvAC}|${csvW}|${csvY}|${csvAE}`;
+      debugSheet.addRow([
+        "CSV(M=0)", ci + 1,
+        `${String(iRaw)}(${typeof iRaw})`, iProcessed,
+        csvAC, csvW, csvY, csvAE,
+        key, matchedCsvRows.has(ci) ? "○" : "×",
+      ]);
+    }
+
+    // Excel側: 全行のB列処理値
+    debugSheet.addRow([]);
+    debugSheet.addRow(["--- Excel側 B列 ---"]);
+    for (let ei = 0; ei < excelRows.length; ei++) {
+      const row = excelRows[ei];
+      const bRaw = row[1];
+      if (bRaw === "" || bRaw === null || bRaw === undefined) continue;
+      const bProcessed = removeHyphens(bRaw);
+      const d = normalizeVal(row[3]);
+      const g = normalizeVal(row[6]);
+      const h = normalizeVal(row[7]);
+      const iVal = normalizeVal(row[8]);
+      const key = `B:${bProcessed}|${d}|${g}|${h}|${iVal}`;
+      debugSheet.addRow([
+        "Excel(B列)", ei + 1,
+        `${String(bRaw)}(${typeof bRaw})`, bProcessed,
+        d, g, h, iVal,
+        key, matchedExcelRows.has(ei) ? "○" : "",
+      ]);
+    }
 
     const outputBuffer = await outputWorkbook.xlsx.writeBuffer();
 
