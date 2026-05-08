@@ -128,22 +128,26 @@ export default function Home() {
         <ul className="space-y-2 text-sm text-gray-600">
           <li className="flex items-start gap-2">
             <span className="text-blue-500 font-bold mt-0.5">1</span>
-            <span>CSV <span className="font-semibold">I列</span>（納品伝票№）= Excel <span className="font-semibold">B列</span>（ハイフンがある場合はハイフン前まで）</span>
+            <span>CSV <span className="font-semibold">M列</span>（発注伝票№）= Excel <span className="font-semibold">J列</span>（客先注文番号）※J列に複数の発注伝票№が含まれる場合も対応</span>
           </li>
           <li className="flex items-start gap-2">
             <span className="text-blue-500 font-bold mt-0.5">2</span>
-            <span>CSV <span className="font-semibold">AC列</span>（ＪＡＮコード）= Excel <span className="font-semibold">C列</span></span>
+            <span>CSV <span className="font-semibold">AC列</span>（ＪＡＮコード）= Excel <span className="font-semibold">D列</span>（商品CD）</span>
           </li>
           <li className="flex items-start gap-2">
             <span className="text-blue-500 font-bold mt-0.5">3</span>
-            <span>CSV <span className="font-semibold">W列</span>（数量）= Excel <span className="font-semibold">F列</span></span>
+            <span>CSV <span className="font-semibold">W列</span>（数量）= Excel <span className="font-semibold">G列</span>（受注数量）</span>
           </li>
           <li className="flex items-start gap-2">
             <span className="text-blue-500 font-bold mt-0.5">4</span>
-            <span>CSV <span className="font-semibold">Y列</span>（仕入単価）= Excel <span className="font-semibold">G列</span></span>
+            <span>CSV <span className="font-semibold">Y列</span>（仕入単価）= Excel <span className="font-semibold">H列</span>（販売単価）</span>
+          </li>
+          <li className="flex items-start gap-2">
+            <span className="text-blue-500 font-bold mt-0.5">5</span>
+            <span>CSV <span className="font-semibold">AE列</span>（消費税率）= Excel <span className="font-semibold">I列</span>（課税区分）　<span className="text-gray-400">10%→5 / 8%→4 / 0%→1</span></span>
           </li>
         </ul>
-        <p className="mt-3 text-xs text-gray-400">※ 上記4条件が全て一致した行のA列を黄色で着色します</p>
+        <p className="mt-3 text-xs text-gray-400">※ 上記5条件が全て一致した行のA列を黄色で着色します</p>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">

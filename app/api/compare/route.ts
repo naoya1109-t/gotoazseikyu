@@ -8,14 +8,11 @@ export const maxDuration = 60;
 
 // CSVバッファのエンコーディングを判定してデコード
 function decodeCsvBuffer(buffer: Buffer): string {
-  // UTF-8 BOM チェック
   if (buffer[0] === 0xef && buffer[1] === 0xbb && buffer[2] === 0xbf) {
     return buffer.subarray(3).toString("utf-8");
   }
-  // UTF-8 試行
   const utf8 = buffer.toString("utf-8");
   if (!utf8.includes("�")) return utf8;
-  // Shift-JIS フォールバック
   return iconv.decode(buffer, "shift_jis");
 }
 
@@ -31,11 +28,29 @@ function normalizeVal(value: unknown): string {
   return String(value).trim();
 }
 
-// Excel B列用: ハイフンがあればハイフン前まで
-function normalizeBColumn(value: unknown): string {
+// CSV AE列の消費税率を Excel I列の課税区分コードに変換
+// 10% → 5, 8% → 4, 0% → 1
+// 小数表記(0.1, 0.08)・%表記("10%")にも対応
+function taxRateToKazeiKubun(value: unknown): string {
+  const raw = normalizeVal(value).replace(/%/g, "").trim();
+  if (!raw) return "1";
+  const num = parseFloat(raw);
+  if (isNaN(num)) return raw;
+  // 小数(0.1=10%, 0.08=8%)と整数(10, 8, 0)の両方に対応
+  const pct = num > 1 ? num : Math.round(num * 100);
+  if (pct === 10) return "5";
+  if (pct === 8) return "4";
+  if (pct === 0) return "1";
+  return raw;
+}
+
+// Excel J列から個別の発注伝票№リストを抽出（複数値対応）
+// カンマ・セミコロン・スラッシュ・スペース・改行を区切り文字として分割
+function splitOrderNos(value: unknown): string[] {
   const str = normalizeVal(value);
-  const idx = str.indexOf("-");
-  return idx >= 0 ? str.substring(0, idx) : str;
+  if (!str) return [""];
+  const parts = str.split(/[,;/\s\n\r]+/).map((v) => v.trim()).filter((v) => v.length > 0);
+  return parts.length > 0 ? parts : [""];
 }
 
 // ExcelJSシートへデータを書き込み（マッチ行はA列を黄色着色）
@@ -52,7 +67,6 @@ function fillSheet(
 
   for (let i = 0; i < rows.length; i++) {
     const rowData = rows[i].map((cell) => {
-      // Date オブジェクトはそのまま渡す（ExcelJSが日付として扱う）
       if (cell instanceof Date) return cell;
       if (typeof cell === "number" || typeof cell === "string" || typeof cell === "boolean") return cell;
       return cell === null || cell === undefined ? "" : String(cell);
@@ -85,7 +99,7 @@ export async function POST(request: NextRequest) {
     const csvRows = XLSX.utils.sheet_to_json<unknown[]>(csvWs, {
       header: 1,
       defval: "",
-      raw: true, // 数値は数値として読み込む（normalizeValで統一）
+      raw: true,
     }) as unknown[][];
 
     // --- Excelの読み込み ---
@@ -95,30 +109,30 @@ export async function POST(request: NextRequest) {
     const excelRows = XLSX.utils.sheet_to_json<unknown[]>(excelWs, {
       header: 1,
       defval: "",
-      raw: true, // 数値は数値として読み込む
+      raw: true,
     }) as unknown[][];
 
     // --- 突合処理 ---
-    // CSVのインデックス（0始まり）: I=8, W=22, Y=24, AC=28
-    // ExcelのインデックスB=1, C=2, F=5, G=6
+    // CSV列インデックス(0始まり): M=12, W=22, Y=24, AC=28, AE=30
+    // Excel列インデックス(0始まり): D=3, G=6, H=7, I=8, J=9
 
-    // Excelの行をキーにしてインデックスを構築
-    // キー: "excelB正規化|excelC|excelF|excelG"
     type ExcelKey = string;
     const excelKeyToRows = new Map<ExcelKey, number[]>();
 
     for (let ei = 0; ei < excelRows.length; ei++) {
       const row = excelRows[ei];
-      const b = normalizeBColumn(row[1]);
-      const c = normalizeVal(row[2]);
-      const f = normalizeVal(row[5]);
-      const g = normalizeVal(row[6]);
+      // J列は複数の発注伝票№が含まれる場合があるため個別に分割してキーを作成
+      const jValues = splitOrderNos(row[9]); // J列: 客先注文番号
+      const d = normalizeVal(row[3]);         // D列: 商品CD
+      const g = normalizeVal(row[6]);         // G列: 受注数量
+      const h = normalizeVal(row[7]);         // H列: 販売単価
+      const i = normalizeVal(row[8]);         // I列: 課税区分
 
-      if (!b && !c && !f && !g) continue;
-
-      const key: ExcelKey = `${b}|${c}|${f}|${g}`;
-      if (!excelKeyToRows.has(key)) excelKeyToRows.set(key, []);
-      excelKeyToRows.get(key)!.push(ei);
+      for (const jVal of jValues) {
+        const key: ExcelKey = `${jVal}|${d}|${g}|${h}|${i}`;
+        if (!excelKeyToRows.has(key)) excelKeyToRows.set(key, []);
+        excelKeyToRows.get(key)!.push(ei);
+      }
     }
 
     const matchedCsvRows = new Set<number>();
@@ -127,14 +141,15 @@ export async function POST(request: NextRequest) {
     for (let ci = 1; ci < csvRows.length; ci++) {
       // ヘッダー行(index=0)はスキップ
       const row = csvRows[ci];
-      const csvI = normalizeBColumn(row[8]);   // I列: 納品伝票№（ハイフン前まで）
-      const csvAC = normalizeVal(row[28]); // AC列: ＪＡＮコード
-      const csvW = normalizeVal(row[22]);  // W列: 数量
-      const csvY = normalizeVal(row[24]);  // Y列: 仕入単価
+      const csvM  = normalizeVal(row[12]);        // M列: 発注伝票№
+      const csvAC = normalizeVal(row[28]);        // AC列: ＪＡＮコード
+      const csvW  = normalizeVal(row[22]);        // W列: 数量
+      const csvY  = normalizeVal(row[24]);        // Y列: 仕入単価
+      const csvAE = taxRateToKazeiKubun(row[30]); // AE列: 消費税率 → 課税区分コードに変換
 
-      if (!csvI && !csvAC && !csvW && !csvY) continue;
+      if (!csvM && !csvAC && !csvW && !csvY) continue;
 
-      const key: ExcelKey = `${csvI}|${csvAC}|${csvW}|${csvY}`;
+      const key: ExcelKey = `${csvM}|${csvAC}|${csvW}|${csvY}|${csvAE}`;
       const matched = excelKeyToRows.get(key);
       if (matched && matched.length > 0) {
         matchedCsvRows.add(ci);
