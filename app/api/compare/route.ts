@@ -143,8 +143,8 @@ export async function POST(request: NextRequest) {
         excelKeyToRows.get(key)!.push(ei);
       }
 
-      // B列キー（M列=0のフォールバックケース）
-      const b = normalizeVal(row[1]); // B列: 伝票番号
+      // B列キー（M列=0のフォールバックケース）: 両辺からハイフンを除去して比較
+      const b = removeHyphens(row[1]); // B列: 伝票番号（ハイフン除去）
       const keyB: ExcelKey = `B:${b}|${d}|${g}|${h}|${i}`;
       if (!excelKeyToRows.has(keyB)) excelKeyToRows.set(keyB, []);
       excelKeyToRows.get(keyB)!.push(ei);
